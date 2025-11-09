@@ -1,0 +1,940 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Memory de Ajedrez y Puntos</title>
+    <!-- Carga de Tailwind CSS para estilos -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Carga de Font Awesome para iconos de ajedrez -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css" xintegrity="sha512-Fo3rlrZj/k7ujTnHg4C0o92nK+8A/H3P5/5uN4F4wJ+1V/Qo3C7F+7H7M4mJz3wI/d95W5t5/4P5/6L7gG/" crossorigin="anonymous" referrerpolicy="no-referrer" />
+    <!-- Carga de Tone.js para efectos de sonido -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.min.js"></script>
+    <style>
+        /* Configuración de la fuente y estilos generales */
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #1a202c; /* Fondo oscuro */
+            color: #e2e8f0; /* Texto claro */
+            padding: 20px;
+        }
+
+        /* Estilos del tablero de juego - Grid fijo 5x2 en todos los tamaños */
+        #game-board {
+            display: grid;
+            /* Se establece siempre en 5 columnas para mantener la forma rectangular 5x2 */
+            grid-template-columns: repeat(5, 1fr);
+            gap: 8px; /* Reducción de gap para pantallas pequeñas */
+            max-width: 600px;
+            margin: 20px auto;
+            perspective: 1000px; /* Para la animación de volteo 3D */
+            /* En pantallas muy pequeñas, la parrilla se ajustará al 100% del ancho, manteniendo 5 columnas */
+        }
+        
+        /* Estilos de la tarjeta individual - Ahora es completamente fluida */
+        .card {
+            aspect-ratio: 10 / 14; /* Mantiene la proporción 100x140 */
+            min-width: 50px; /* Asegura un tamaño mínimo de tarjeta, adaptado a 5 columnas en móvil */
+            position: relative;
+            transform-style: preserve-3d; /* Permite volteo 3D */
+            transition: transform 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275); /* Volteo más rápido */
+            box-shadow: 0 4px 8px rgba(0, 0, 0, 0.4); /* Sombra ligeramente reducida */
+            border-radius: 10px;
+            cursor: pointer;
+        }
+        
+        /* Efecto Hover: Sombra y ligero levantamiento */
+        .card:hover {
+            transform: scale(1.03);
+            box-shadow: 0 8px 16px rgba(246, 224, 94, 0.4); /* Sombra amarilla sutil */
+        }
+        /* No aplicar hover a flipped cards */
+        .card.flipped:hover {
+            transform: rotateY(180deg);
+            box-shadow: 0 4px 8px rgba(0, 0, 0, 0.4); 
+        }
+
+        /* La tarjeta volteada */
+        .card.flipped {
+            transform: rotateY(180deg);
+            pointer-events: none; /* Deshabilita clics mientras está volteada */
+        }
+
+        /* La tarjeta acertada (match) */
+        .card.matched {
+            pointer-events: none; /* Deshabilita clics permanentemente */
+            /* Efecto visual de acierto */
+            transform: rotateY(180deg) scale(0.95);
+            box-shadow: 0 0 12px rgba(255, 215, 0, 0.9); /* Resplandor dorado */
+        }
+
+        /* Feedback Visual de Error (Borde Rojo sin temblor) */
+        .card.error .card-back { /* Target the visible back face */
+            border-color: #ef4444; /* Borde rojo de error */
+            transition: border-color 0.2s; 
+        }
+
+        /* Cara frontal y trasera de la tarjeta */
+        .card-face {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            backface-visibility: hidden; /* Oculta la cara trasera al voltearla */
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 10px;
+            border: 3px solid #f6e05e; /* Borde dorado/amarillo */
+        }
+
+        /* Estilo de la cara frontal (el dorso de la carta) */
+        .card-front {
+            background: linear-gradient(135deg, #4a5568, #2d3748);
+            color: #f6e05e;
+            font-size: 2rem; /* Tamaño reducido para el icono del tablero */
+            text-shadow: 0 0 6px rgba(255, 215, 0, 0.6);
+        }
+
+        /* Estilo de la cara trasera (el contenido: pieza o valor) */
+        .card-back {
+            background-color: #2d3748;
+            transform: rotateY(180deg);
+            color: #a0aec0;
+            flex-direction: column;
+            padding: 5px; /* Reducción de padding */
+            text-align: center;
+        }
+
+        /* Estilos para iconos y texto de valor (Ajustado para 5 columnas en cualquier pantalla) */
+        .card-back i, .card-back .value-text {
+            /* 7vw es un buen compromiso para 5 columnas en móvil, pero limitado para escritorio */
+            font-size: 7vw; 
+            max-font-size: 2.5rem; /* Límite superior para escritorio */
+            font-weight: bold;
+            line-height: 1; 
+            margin: 0;
+            padding: 0;
+        }
+        
+        .card-back i {
+            color: #fff; /* Piezas blancas */
+        }
+        
+        .card-back .value-text {
+            color: #f6e05e;
+        }
+
+        /* Estilo para la carta de doble ícono (Modo Suma/Resta/Multiplicación) */
+        .card-back .double-icon-container {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 2px; /* Espacio entre íconos */
+        }
+        
+        /* Ajuste de tamaño de contenido en vista de escritorio/tablet (para asegurar que no sea muy pequeño) */
+        @media (min-width: 640px) {
+            .card-back i, .card-back .value-text {
+                font-size: 2.5rem; /* Tamaño fijo, bien visible en pantallas grandes */
+            }
+            .card-back .double-icon-container i {
+                font-size: 1.5rem; /* Íconos más pequeños para que quepan dos */
+            }
+        }
+
+
+        /* Estilos para los botones de control (Modo y Reiniciar) */
+        .control-button {
+            transition: all 0.2s ease-in-out;
+        }
+        
+        .control-button:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 10px rgba(246, 224, 94, 0.4);
+        }
+
+        /* Estilo para el mensaje de victoria */
+        #win-message, #info-modal {
+            transition: opacity 0.3s ease-in-out;
+            opacity: 0;
+            pointer-events: none;
+        }
+        #win-message.active, #info-modal.active {
+            opacity: 1;
+            pointer-events: auto;
+        }
+
+        /* --- ESTILOS DE CONFETI --- */
+        .confetti-container {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            pointer-events: none;
+            z-index: 10; /* Asegura que esté sobre el modal content */
+        }
+
+        .confetti {
+            position: absolute;
+            width: 8px;
+            height: 8px;
+            background-color: #f6e05e; /* Color por defecto */
+            opacity: 0;
+            border-radius: 50%;
+            animation: confetti-fall 4s cubic-bezier(0.2, 0.6, 0.5, 1) infinite;
+        }
+
+        @keyframes confetti-fall {
+            0% {
+                transform: translateY(0) rotate(0deg);
+                opacity: 1;
+            }
+            100% {
+                transform: translateY(100vh) rotate(1080deg);
+                opacity: 0;
+            }
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col items-center">
+
+    <header class="text-center mb-8">
+        <h1 class="text-4xl font-extrabold text-white mb-2">Juego de Memory de Ajedrez</h1>
+        <p class="text-xl text-yellow-300">¡Empareja la pieza con su valor en puntos!</p>
+        
+        <!-- Contenedor Flex para Puntuación, Info, Sonido y Movimientos (Responsive) -->
+        <div class="mt-4 flex flex-wrap justify-center items-center gap-4">
+            
+            <!-- 2. Caja de Puntuación -->
+            <div class="p-3 bg-gray-700 rounded-lg shadow-lg flex items-center">
+                <p class="text-2xl font-semibold">Puntuación: <span id="score" class="text-yellow-400">0</span></p>
+            </div>
+
+            <!-- 3. Caja de Información -->
+            <button id="info-button" class="p-3 bg-blue-600 rounded-lg shadow-lg hover:bg-blue-500 transition duration-200 focus:outline-none" title="Reglas del Juego">
+                <i class="fas fa-info-circle text-white text-2xl"></i>
+            </button>
+
+            <!-- 4. Caja de Sonido -->
+            <button id="sound-toggle" class="p-3 bg-gray-600 rounded-lg shadow-lg hover:bg-gray-500 transition duration-200 focus:outline-none" title="Activar/Desactivar Sonido">
+                <i id="sound-icon" class="fas fa-volume-up text-white text-2xl"></i>
+            </button>
+
+            <!-- 5. Caja de Movimientos -->
+            <div class="p-3 bg-gray-700 rounded-lg shadow-lg">
+                <p class="text-2xl font-semibold">Movimientos: <span id="moves-count" class="text-yellow-400">0</span></p>
+            </div>
+
+        </div>
+        
+    </header>
+
+    <div id="game-board" class="w-full">
+        <!-- Las tarjetas se insertarán aquí por JavaScript -->
+    </div>
+
+    <!-- Contenedor de Modo y Reinicio, ahora juntos y estilizados -->
+    <div class="mt-8 flex flex-wrap justify-center items-center gap-4">
+        
+        <!-- 1. Selector de Modo (Estética de botón) -->
+        <div class="control-button px-6 py-3 bg-yellow-500 text-gray-900 font-bold rounded-full shadow-lg flex items-center">
+            <label for="game-mode" class="font-bold mr-3 whitespace-nowrap">Modo:</label>
+            <select id="game-mode" onchange="startGame()" class="bg-yellow-500 text-gray-900 font-bold focus:ring-yellow-500 focus:border-yellow-500 outline-none cursor-pointer">
+                <option value="normal">Normal</option>
+                <option value="suma">Suma</option>
+                <option value="resta">Resta</option> <!-- NUEVO MODO RESTA -->
+                <option value="multiplicacion">Multiplicación</option>
+            </select>
+        </div>
+
+        <button id="restart-button" class="control-button px-6 py-3 bg-yellow-500 text-gray-900 font-bold rounded-full shadow-lg">
+            Reiniciar Juego
+        </button>
+    </div>
+
+    <!-- Modal de Victoria Personalizado -->
+    <div id="win-message" class="fixed inset-0 bg-gray-900 bg-opacity-80 flex items-center justify-center z-50">
+        <!-- Contenedor de Confeti -->
+        <div id="confetti-container" class="confetti-container"></div> 
+        
+        <div class="bg-gray-800 p-8 rounded-xl shadow-2xl text-center transform transition-transform duration-300 scale-95 border-4 border-yellow-500 relative z-20">
+            <h2 class="text-5xl font-extrabold text-yellow-300 mb-4">¡VICTORIA!</h2>
+            <p class="text-2xl text-white mb-6">Has completado el juego con una puntuación final de:</p>
+            <p id="final-score" class="text-6xl font-black text-yellow-500 mb-8">0</p>
+            <button onclick="startGame()" class="px-8 py-3 bg-green-600 text-white font-bold rounded-full text-lg shadow-xl hover:bg-green-500 transition duration-200">
+                Jugar de Nuevo
+            </button>
+        </div>
+    </div>
+
+    <!-- Modal de Información (Reglas) -->
+    <div id="info-modal" class="fixed inset-0 bg-gray-900 bg-opacity-80 flex items-center justify-center z-50">
+        <div class="bg-gray-800 p-8 rounded-xl shadow-2xl transform transition-transform duration-300 scale-95 border-4 border-blue-500 max-w-sm w-11/12">
+            <h2 class="text-3xl font-extrabold text-blue-300 mb-4 flex items-center justify-center">
+                <i class="fas fa-question-circle mr-3"></i> Reglas del Memory
+            </h2>
+            <div id="rules-content" class="text-left text-white space-y-3">
+                <!-- El contenido de las reglas se insertará aquí con JS -->
+            </div>
+            <button id="close-info-modal" class="mt-6 px-6 py-2 bg-blue-600 text-white font-bold rounded-full shadow-lg hover:bg-blue-500 transition duration-200">
+                Entendido
+            </button>
+        </div>
+    </div>
+
+
+    <script>
+        // Variables globales del juego
+        const gameBoard = document.getElementById('game-board');
+        const scoreDisplay = document.getElementById('score');
+        const movesCountDisplay = document.getElementById('moves-count');
+        const restartButton = document.getElementById('restart-button');
+        const winMessage = document.getElementById('win-message');
+        const finalScoreDisplay = document.getElementById('final-score');
+        const infoButton = document.getElementById('info-button');
+        const infoModal = document.getElementById('info-modal');
+        const closeInfoModalButton = document.getElementById('close-info-modal');
+        const rulesContent = document.getElementById('rules-content');
+        const confettiContainer = document.getElementById('confetti-container');
+        const gameModeSelector = document.getElementById('game-mode');
+        
+        // Elementos de Sonido
+        const soundToggleButton = document.getElementById('sound-toggle');
+        const soundIcon = document.getElementById('sound-icon');
+        let isSoundOn = true; // Estado inicial del sonido
+
+        let cards = [];
+        let firstCard = null;
+        let secondCard = null;
+        let lockBoard = false;
+        let score = 0;
+        let moves = 0;
+        let matchesFound = 0;
+        let totalMatches = 5;
+        let currentMode = 'normal';
+
+        // Variables de Audio (Tone.js)
+        let flipSynth, matchSynth, winSynth, isToneStarted = false;
+        let reverb, delay; 
+
+        // Definición de las piezas y sus valores
+        const PIECES_DATA = [
+            { id: 'pawn', name: 'Peón', icon: 'fas fa-chess-pawn', value: 1 },
+            { id: 'knight', name: 'Caballo', icon: 'fas fa-chess-knight', value: 3 },
+            { id: 'bishop', name: 'Alfil', icon: 'fas fa-chess-bishop', value: 3 },
+            { id: 'rook', name: 'Torre', icon: 'fas fa-chess-rook', value: 5 },
+            { id: 'queen', name: 'Dama', icon: 'fas fa-chess-queen', value: 9 },
+        ];
+        
+        // --- LÓGICA DE SONIDO (TONE.JS) con efectos galácticos ---
+        function setupTone() {
+            if (isToneStarted) return;
+            try {
+                // Iniciar el contexto de audio en la primera interacción del usuario
+                if (Tone.context.state !== 'running') {
+                    Tone.start();
+                }
+                isToneStarted = true;
+
+                // 1. Configurar efectos de Reverb y Delay para el ambiente "galáctico"
+                reverb = new Tone.Reverb({ decay: 5, wet: 0.5 }).toDestination(); // Reverb largo
+                delay = new Tone.PingPongDelay({ delayTime: "8n", feedback: 0.3, wet: 0.3 }).connect(reverb); // Delay sutil
+
+                // 2. Sonido de Volteo (Synth suave, conectado a Delay y Reverb)
+                flipSynth = new Tone.Synth({
+                    oscillator: { type: "triangle" }, // Onda suave
+                    envelope: {
+                        attack: 0.005,
+                        decay: 0.2,
+                        sustain: 0.0,
+                    },
+                    volume: -10 // Atenuado
+                }).connect(delay); // Aplica delay y reverb
+
+                
+                // 3. Sonido de Match (Acorde de onda cuadrada suave, conectado a Delay y Reverb)
+                matchSynth = new Tone.PolySynth(Tone.Synth, {
+                    oscillator: { type: "square" },
+                    envelope: {
+                        attack: 0.01,
+                        decay: 0.4,
+                        sustain: 0.1,
+                        release: 0.8,
+                    },
+                    volume: -5 // Menos atenuado
+                }).connect(delay); // Aplica delay y reverb
+
+                // 4. Sonido de Victoria (Onda de sierra suave y larga, conectado a Reverb)
+                winSynth = new Tone.Synth({
+                    oscillator: { type: "sawtooth" },
+                    envelope: {
+                        attack: 0.2,
+                        decay: 1.5,
+                        sustain: 0.0,
+                        release: 2,
+                    },
+                    volume: -3
+                }).connect(reverb); // Aplica solo reverb para un sonido final amplio
+
+            } catch (e) {
+                console.error("Error al configurar Tone.js:", e);
+            }
+        }
+
+        function playFlipSound() {
+            if (!isSoundOn) return; // Comprobación de sonido
+            if (!isToneStarted) setupTone();
+            // Toca una nota aguda rápida (A6)
+            if (flipSynth) flipSynth.triggerAttackRelease("A6", "16n");
+        }
+
+        function playMatchSound() {
+            if (!isSoundOn) return; // Comprobación de sonido
+            if (!isToneStarted) setupTone();
+            // Toca un acorde espacial (notas altas con quinta)
+            if (matchSynth) {
+                matchSynth.triggerAttackRelease(["C5", "G5", "C6"], "4n");
+            }
+        }
+
+        function playWinSound() {
+            if (!isSoundOn) return; // Comprobación de sonido
+            if (!isToneStarted) setupTone();
+            if (winSynth) {
+                // Secuencia de notas suaves ascendentes (como un platillo volador despegando)
+                const now = Tone.now();
+                winSynth.triggerAttackRelease("A4", "0.5", now);
+                winSynth.triggerAttackRelease("C5", "0.5", now + 0.3);
+                winSynth.triggerAttackRelease("E5", "1", now + 0.6);
+            }
+        }
+
+        // Función de Toggle de Sonido
+        function toggleSound() {
+            isSoundOn = !isSoundOn;
+            if (isSoundOn) {
+                soundIcon.classList.remove('fa-volume-mute');
+                soundIcon.classList.add('fa-volume-up');
+                soundToggleButton.classList.remove('bg-gray-800');
+                soundToggleButton.classList.add('bg-gray-600');
+            } else {
+                soundIcon.classList.remove('fa-volume-up');
+                soundIcon.classList.add('fa-volume-mute');
+                soundToggleButton.classList.remove('bg-gray-600');
+                soundToggleButton.classList.add('bg-gray-800');
+            }
+        }
+
+        // --- LÓGICA DE CONFETI ---
+        function createConfetti() {
+            const confetti = document.createElement('div');
+            confetti.classList.add('confetti');
+            
+            // Posición aleatoria en el eje X
+            confetti.style.left = `${Math.random() * 100}%`;
+            // Color HSL aleatorio (vibrante)
+            confetti.style.backgroundColor = `hsl(${Math.random() * 360}, 70%, 50%)`;
+            // Pequeños ajustes en la animación para variación
+            confetti.style.animationDelay = `${-Math.random() * 3}s`;
+            confetti.style.animationDuration = `${3 + Math.random() * 2}s`;
+            confetti.style.width = `${6 + Math.random() * 6}px`;
+            confetti.style.height = `${6 + Math.random() * 6}px`;
+
+            confettiContainer.appendChild(confetti);
+
+            // Eliminar el elemento después de que la animación termine para limpiar el DOM
+            setTimeout(() => {
+                confetti.remove();
+            }, 5000); 
+        }
+
+        function startConfetti() {
+            // Generar 80 piezas de confeti
+            for (let i = 0; i < 80; i++) {
+                createConfetti();
+            }
+        }
+        
+        // --- REGLAS DEL JUEGO DINÁMICAS ---
+        function updateRulesDisplay() {
+            let html = '';
+            
+            if (currentMode === 'normal') {
+                html = `
+                    <ul class="text-left text-white space-y-3">
+                        <li class="flex items-start">
+                            <span class="text-yellow-400 mr-3 mt-1">&#x2022;</span>
+                            <p>El objetivo es emparejar cada **Pieza de Ajedrez** con su **Valor en Puntos** correspondiente.</p>
+                        </li>
+                        <li class="flex items-start">
+                            <span class="text-yellow-400 mr-3 mt-1">&#x2022;</span>
+                            <p>Cada acierto suma los puntos de la pieza a tu Puntuación Total.</p>
+                        </li>
+                        <li class="flex items-start">
+                            <span class="text-yellow-400 mr-3 mt-1">&#x2022;</span>
+                            <p class="font-bold">Regla Especial (3 Puntos):</p>
+                            <p>El Caballo (<i class="fas fa-chess-knight"></i>) y el Alfil (<i class="fas fa-chess-bishop"></i>) **ambos valen 3 puntos**. El valor '3' puede emparejarse con el Caballo o el Alfil, pero **no con otra carta '3'**.</p>
+                        </li>
+                    </ul>
+                `;
+            } else if (currentMode === 'suma') {
+                html = `
+                    <ul class="text-left text-white space-y-3">
+                        <li class="flex items-start">
+                            <span class="text-yellow-400 mr-3 mt-1">&#x2022;</span>
+                            <p class="font-bold">Modo Suma:</p>
+                            <p>El objetivo es emparejar una carta de **Valor Numérico** con una carta de **Piezas Dobles** cuya suma de valores sea igual al número.</p>
+                        </li>
+                        <li class="flex items-start">
+                            <span class="text-yellow-400 mr-3 mt-1">&#x2022;</span>
+                            <p>Ejemplo: Una carta con <i class="fas fa-chess-queen"></i> (9) y <i class="fas fa-chess-rook"></i> (5) empareja con el valor **14**.</p>
+                        </li>
+                        <li class="flex items-start">
+                            <span class="text-yellow-400 mr-3 mt-1">&#x2022;</span>
+                            <p>La puntuación es el valor de la suma total del par acertado.</p>
+                        </li>
+                    </ul>
+                `;
+            } else if (currentMode === 'resta') { // Reglas para el nuevo modo Resta
+                 html = `
+                    <ul class="text-left text-white space-y-3">
+                        <li class="flex items-start">
+                            <span class="text-yellow-400 mr-3 mt-1">&#x2022;</span>
+                            <p class="font-bold">Modo Resta:</p>
+                            <p>El objetivo es emparejar una carta de **Valor Numérico** con una carta de **Piezas Dobles** cuya diferencia (resta) de sus valores sea igual al número. <span class="font-bold text-red-300">(Se resta el valor de la pieza menor al de la mayor)</span>.</p>
+                        </li>
+                        <li class="flex items-start">
+                            <span class="text-yellow-400 mr-3 mt-1">&#x2022;</span>
+                            <p>Ejemplo: Una carta con <i class="fas fa-chess-rook"></i> (5) y <i class="fas fa-chess-knight"></i> (3) empareja con el valor **2** (5 - 3).</p>
+                        </li>
+                        <li class="flex items-start">
+                            <span class="text-yellow-400 mr-3 mt-1">&#x2022;</span>
+                            <p>La puntuación es el valor de la diferencia total del par acertado.</p>
+                        </li>
+                    </ul>
+                `;
+            } else if (currentMode === 'multiplicacion') { // Reglas para el modo Multiplicación
+                html = `
+                    <ul class="text-left text-white space-y-3">
+                        <li class="flex items-start">
+                            <span class="text-yellow-400 mr-3 mt-1">&#x2022;</span>
+                            <p class="font-bold">Modo Multiplicación:</p>
+                            <p>El objetivo es emparejar una carta de **Valor Numérico** con una carta de **Piezas Dobles** cuyo producto (multiplicación) de sus valores sea igual al número.</p>
+                        </li>
+                        <li class="flex items-start">
+                            <span class="text-yellow-400 mr-3 mt-1">&#x2022;</span>
+                            <p>Ejemplo: Una carta con <i class="fas fa-chess-rook"></i> (5) y <i class="fas fa-chess-knight"></i> (3) empareja con el valor **15** (5 x 3).</p>
+                        </li>
+                        <li class="flex items-start">
+                            <span class="text-yellow-400 mr-3 mt-1">&#x2022;</span>
+                            <p>La puntuación es el valor del producto total del par acertado.</p>
+                        </li>
+                    </ul>
+                `;
+            }
+            
+            rulesContent.innerHTML = html;
+        }
+
+
+        // 1. Inicialización y Mezcla de Cartas (Lógica de Match DUAL, SUMA, RESTA y MULTIPLICACIÓN)
+        function initializeCards() {
+            let gameCards = [];
+            
+            if (currentMode === 'normal') {
+                totalMatches = 5;
+                const minorPieces = PIECES_DATA.filter(p => p.value === 3);
+                const otherPieces = PIECES_DATA.filter(p => p.value !== 3);
+
+                // Pares normales (1, 5, 9)
+                otherPieces.forEach(piece => {
+                    gameCards.push({ type: 'piece', content: `<i class="${piece.icon}"></i>`, matchId: `piece_${piece.value}`, points: piece.value });
+                    gameCards.push({ type: 'value', content: `<span class="value-text">${piece.value}</span>`, matchId: `piece_${piece.value}`, points: piece.value });
+                });
+
+                // Pares especiales (3) - Usamos IDs distintos para valor y pieza, pero la lógica de match es flexible.
+                // Usamos matchId específico para que dos valores '3' no matcheen entre sí.
+                gameCards.push({ type: 'piece', content: `<i class="${minorPieces[0].icon}"></i>`, matchId: `piece_3_A`, points: 3 });
+                gameCards.push({ type: 'piece', content: `<i class="${minorPieces[1].icon}"></i>`, matchId: `piece_3_B`, points: 3 });
+
+                gameCards.push({ type: 'value', content: `<span class="value-text">3</span>`, matchId: `value_3_A`, points: 3 });
+                gameCards.push({ type: 'value', content: `<span class="value-text">3</span>`, matchId: `value_3_B`, points: 3 });
+
+            } else if (currentMode === 'suma') {
+                // Modo Suma: Tablero 5x2 (10 cartas) con 5 pares de suma.
+                totalMatches = 5;
+                
+                // Generar 5 combinaciones de suma únicas que resulten en valores variados (ej: 14, 10, 8, 6, 4)
+                const combinations = [
+                    // (9 + 5 = 14) - Dama + Torre
+                    [{ icon: PIECES_DATA.find(p => p.value === 9).icon, value: 9 }, { icon: PIECES_DATA.find(p => p.value === 5).icon, value: 5 }, 14, '+'], 
+                    // (9 + 1 = 10) - Dama + Peón
+                    [{ icon: PIECES_DATA.find(p => p.value === 9).icon, value: 9 }, { icon: PIECES_DATA.find(p => p.value === 1).icon, value: 1 }, 10, '+'], 
+                    // (5 + 3 = 8) - Torre + Caballo
+                    [{ icon: PIECES_DATA.find(p => p.value === 5).icon, value: 5 }, { icon: PIECES_DATA.find(p => p.value === 3 && p.id === 'knight').icon, value: 3 }, 8, '+'],
+                    // (3 + 3 = 6) - Caballo + Alfil
+                    [{ icon: PIECES_DATA.find(p => p.value === 3 && p.id === 'knight').icon, value: 3 }, { icon: PIECES_DATA.find(p => p.value === 3 && p.id === 'bishop').icon, value: 3 }, 6, '+'], 
+                    // (3 + 1 = 4) - Alfil + Peón
+                    [{ icon: PIECES_DATA.find(p => p.value === 3 && p.id === 'bishop').icon, value: 3 }, { icon: PIECES_DATA.find(p => p.value === 1).icon, value: 1 }, 4, '+'],
+                ];
+
+                combinations.forEach(([piece1, piece2, result, operator], index) => {
+                    const matchId = `sum_${result}_${index}`; 
+                    
+                    // Contenido de la carta de Pieza Doble
+                    const pieceContent = `
+                        <div class="double-icon-container">
+                            <i class="${piece1.icon}" title="${piece1.value}"></i>
+                            <span class="text-xs font-normal text-yellow-500">${operator}</span>
+                            <i class="${piece2.icon}" title="${piece2.value}"></i>
+                        </div>
+                    `;
+
+                    // Carta de Pieza (Doble Ícono)
+                    gameCards.push({ 
+                        type: 'piece', 
+                        content: pieceContent, 
+                        matchId: matchId, 
+                        points: result // Los puntos son el resultado de la suma
+                    });
+                    
+                    // Carta de Valor (Suma Total)
+                    gameCards.push({ 
+                        type: 'value', 
+                        content: `<span class="value-text">${result}</span>`, 
+                        matchId: matchId, 
+                        points: result 
+                    });
+                });
+            } else if (currentMode === 'resta') { // Nuevo Modo Resta
+                // Modo Resta: Tablero 5x2 (10 cartas) con 5 pares de resta.
+                totalMatches = 5;
+
+                // Generar 5 combinaciones de resta únicas (Mayor - Menor)
+                const combinations = [
+                    // 9 - 5 = 4 (Dama - Torre)
+                    [{ icon: PIECES_DATA.find(p => p.value === 9).icon, value: 9 }, { icon: PIECES_DATA.find(p => p.value === 5).icon, value: 5 }, 4, '-'],
+                    // 9 - 3 = 6 (Dama - Caballo)
+                    [{ icon: PIECES_DATA.find(p => p.value === 9).icon, value: 9 }, { icon: PIECES_DATA.find(p => p.value === 3 && p.id === 'knight').icon, value: 3 }, 6, '-'],
+                    // 5 - 3 = 2 (Torre - Alfil)
+                    [{ icon: PIECES_DATA.find(p => p.value === 5).icon, value: 5 }, { icon: PIECES_DATA.find(p => p.value === 3 && p.id === 'bishop').icon, value: 3 }, 2, '-'],
+                    // 3 - 1 = 2 (Caballo - Peón)
+                    [{ icon: PIECES_DATA.find(p => p.value === 3 && p.id === 'knight').icon, value: 3 }, { icon: PIECES_DATA.find(p => p.value === 1).icon, value: 1 }, 2, '-'],
+                    // 5 - 1 = 4 (Torre - Peón)
+                    [{ icon: PIECES_DATA.find(p => p.value === 5).icon, value: 5 }, { icon: PIECES_DATA.find(p => p.value === 1).icon, value: 1 }, 4, '-'],
+                ];
+                
+                combinations.forEach(([piece1, piece2, result, operator], index) => {
+                    // Ordenar para asegurar que piece1 tiene el valor mayor para la visualización
+                    const [largerPiece, smallerPiece] = piece1.value > piece2.value ? [piece1, piece2] : [piece2, piece1];
+                    const matchId = `sub_${result}_${index}`; 
+                    
+                    // Contenido de la carta de Pieza Doble
+                    const pieceContent = `
+                        <div class="double-icon-container">
+                            <i class="${largerPiece.icon}" title="${largerPiece.value}"></i>
+                            <span class="text-xs font-normal text-yellow-500">${operator}</span>
+                            <i class="${smallerPiece.icon}" title="${smallerPiece.value}"></i>
+                        </div>
+                    `;
+
+                    // Carta de Pieza (Doble Ícono)
+                    gameCards.push({ 
+                        type: 'piece', 
+                        content: pieceContent, 
+                        matchId: matchId, 
+                        points: result // Los puntos son el resultado de la resta
+                    });
+                    
+                    // Carta de Valor (Resta Total)
+                    gameCards.push({ 
+                        type: 'value', 
+                        content: `<span class="value-text">${result}</span>`, 
+                        matchId: matchId, 
+                        points: result 
+                    });
+                });
+
+            } else if (currentMode === 'multiplicacion') {
+                // Modo Multiplicación: Tablero 5x2 (10 cartas) con 5 pares de multiplicación.
+                totalMatches = 5;
+                
+                // Generar 5 combinaciones de multiplicación únicas
+                const combinations = [
+                    // 9 x 5 = 45 (Dama x Torre)
+                    [{ icon: PIECES_DATA.find(p => p.value === 9).icon, value: 9 }, { icon: PIECES_DATA.find(p => p.value === 5).icon, value: 5 }, 45, 'x'], 
+                    // 9 x 3 = 27 (Dama x Caballo)
+                    [{ icon: PIECES_DATA.find(p => p.value === 9).icon, value: 9 }, { icon: PIECES_DATA.find(p => p.value === 3 && p.id === 'knight').icon, value: 3 }, 27, 'x'], 
+                    // 5 x 3 = 15 (Torre x Alfil)
+                    [{ icon: PIECES_DATA.find(p => p.value === 5).icon, value: 5 }, { icon: PIECES_DATA.find(p => p.value === 3 && p.id === 'bishop').icon, value: 3 }, 15, 'x'],
+                    // 3 x 3 = 9 (Caballo x Alfil)
+                    [{ icon: PIECES_DATA.find(p => p.value === 3 && p.id === 'knight').icon, value: 3 }, { icon: PIECES_DATA.find(p => p.value === 3 && p.id === 'bishop').icon, value: 3 }, 9, 'x'], 
+                    // 5 x 1 = 5 (Torre x Peón)
+                    [{ icon: PIECES_DATA.find(p => p.value === 5).icon, value: 5 }, { icon: PIECES_DATA.find(p => p.value === 1).icon, value: 1 }, 5, 'x'],
+                ];
+
+                combinations.forEach(([piece1, piece2, result, operator], index) => {
+                    const matchId = `mult_${result}_${index}`; // ID único por combinación (ej: mult_45_0)
+                    
+                    // Contenido de la carta de Pieza Doble
+                    const pieceContent = `
+                        <div class="double-icon-container">
+                            <i class="${piece1.icon}" title="${piece1.value}"></i>
+                            <span class="text-xs font-normal text-yellow-500">${operator}</span>
+                            <i class="${piece2.icon}" title="${piece2.value}"></i>
+                        </div>
+                    `;
+
+                    // Carta de Pieza (Doble Ícono)
+                    gameCards.push({ 
+                        type: 'piece', 
+                        content: pieceContent, 
+                        matchId: matchId, 
+                        points: result // Los puntos son el resultado de la multiplicación
+                    });
+                    
+                    // Carta de Valor (Multiplicación Total)
+                    gameCards.push({ 
+                        type: 'value', 
+                        content: `<span class="value-text">${result}</span>`, 
+                        matchId: matchId, 
+                        points: result 
+                    });
+                });
+            }
+
+            cards = shuffle(gameCards);
+        }
+
+        // Función para mezclar un array (Algoritmo Fisher-Yates)
+        function shuffle(array) {
+            let currentIndex = array.length, randomIndex;
+            while (currentIndex !== 0) {
+                randomIndex = Math.floor(Math.random() * currentIndex);
+                currentIndex--;
+                [array[currentIndex], array[randomIndex]] = [
+                    array[randomIndex], array[currentIndex]
+                ];
+            }
+            return array;
+        }
+
+        // 2. Renderizar el Tablero
+        function renderBoard() {
+            gameBoard.innerHTML = '';
+            cards.forEach((card, index) => {
+                const cardElement = document.createElement('div');
+                cardElement.classList.add('card', 'flex', 'items-center', 'justify-center');
+                cardElement.dataset.index = index;
+                cardElement.dataset.matchId = card.matchId; 
+                cardElement.dataset.points = card.points;
+                cardElement.dataset.type = card.type;
+
+                cardElement.innerHTML = `
+                    <div class="card-face card-front">
+                        <i class="fas fa-chess-board text-3xl"></i>
+                    </div>
+                    <div class="card-face card-back">
+                        ${card.content}
+                    </div>
+                `;
+
+                cardElement.addEventListener('click', flipCard);
+                gameBoard.appendChild(cardElement);
+            });
+        }
+
+        // 3. Lógica de Volteo
+        function flipCard() {
+            if (lockBoard) return;
+            if (this === firstCard) return;
+
+            // Suena al voltear la carta
+            playFlipSound(); 
+
+            this.classList.add('flipped');
+
+            if (!firstCard) {
+                firstCard = this;
+                return;
+            }
+
+            secondCard = this;
+            lockBoard = true;
+
+            checkForMatch();
+        }
+
+        // 4. Lógica de Emparejamiento (Adaptada para Modo Suma/Resta/Multiplicación/Normal)
+        function checkForMatch() {
+            if (!firstCard || !secondCard) {
+                resetBoard();
+                return;
+            }
+
+            moves++;
+            movesCountDisplay.textContent = moves;
+
+            const id1 = firstCard.dataset.matchId;
+            const id2 = secondCard.dataset.matchId;
+            const type1 = firstCard.dataset.type;
+            const type2 = secondCard.dataset.type;
+            const points1 = parseInt(firstCard.dataset.points);
+            const points2 = parseInt(secondCard.dataset.points);
+
+            let isMatch = false;
+
+            // REGLA GENERAL: Match entre PIEZA y VALOR.
+            if (type1 === type2) {
+                isMatch = false; // Dos piezas o dos valores nunca coinciden
+            } 
+            // REGLA MODO SUMA, RESTA o MULTIPLICACIÓN: MatchId es el mismo.
+            else if (currentMode === 'suma' || currentMode === 'resta' || currentMode === 'multiplicacion') {
+                isMatch = id1 === id2;
+            }
+            // REGLA MODO NORMAL (con excepción del 3):
+            else if (currentMode === 'normal') {
+                if (points1 === 3 && points2 === 3) {
+                    // Caso 3: Match si uno es Pieza y otro es Valor.
+                    const isPieceValueMatch = (type1 === 'piece' && type2 === 'value') || (type1 === 'value' && type2 === 'piece');
+                    isMatch = isPieceValueMatch;
+                } else {
+                    // Caso normal (1, 5, 9): Match si los IDs son idénticos.
+                    isMatch = id1 === id2;
+                }
+            }
+            
+            // Determinar los puntos a sumar (si es match)
+            const matchPoints = isMatch ? points1 : 0;
+
+            if (isMatch) {
+                playMatchSound();
+                disableCards(matchPoints);
+            } else {
+                // Añadir clase de error SÓLO para el borde rojo temporal
+                firstCard.classList.add('error');
+                secondCard.classList.add('error');
+                unflipCards();
+            }
+        }
+
+        // Deshabilita las cartas si hay un acierto
+        function disableCards(points) {
+            // Asegurarse de que si por alguna razón la clase error está presente, se limpie
+            firstCard.classList.remove('error');
+            secondCard.classList.remove('error');
+
+            firstCard.classList.add('matched');
+            secondCard.classList.add('matched');
+
+            firstCard.removeEventListener('click', flipCard);
+            secondCard.removeEventListener('click', flipCard);
+
+            updateScore(points);
+            matchesFound++;
+            resetBoard();
+            
+            // Verificar si el juego ha terminado
+            if (matchesFound === totalMatches) {
+                setTimeout(showWinMessage, 500);
+            }
+        }
+
+        // Voltea las cartas si no hay acierto
+        function unflipCards() {
+            const card1 = firstCard; 
+            const card2 = secondCard; 
+
+            // Reducir el tiempo de volteo de error a 600ms para más dinamismo
+            setTimeout(() => {
+                if (card1 && card2) { 
+                    // Remover 'error' para quitar el borde rojo, y 'flipped' para voltear
+                    card1.classList.remove('flipped', 'error');
+                    card2.classList.remove('flipped', 'error');
+                }
+                resetBoard();
+            }, 600);
+        }
+
+        // Resetea el estado de las cartas volteadas y desbloquea el tablero
+        function resetBoard() {
+            firstCard = null;
+            secondCard = null;
+            lockBoard = false;
+        }
+
+        // 5. Gestión de Puntuación
+        function updateScore(points) {
+            score += points;
+            scoreDisplay.textContent = score;
+        }
+
+        // 6. Mensaje de Victoria
+        function showWinMessage() {
+            finalScoreDisplay.textContent = score;
+            winMessage.classList.add('active');
+            winMessage.querySelector('div').style.transform = 'scale(1)';
+            
+            playWinSound(); // Suena la fanfarria de victoria
+            startConfetti(); // Inicia el efecto de confeti
+        }
+
+        function hideWinMessage() {
+            winMessage.classList.remove('active');
+            winMessage.querySelector('div').style.transform = 'scale(0.95)';
+        }
+
+        // 7. Lógica del Modal de Información
+        function showInfoModal() {
+            updateRulesDisplay(); // Asegura que las reglas correctas se muestren
+            infoModal.classList.add('active');
+            infoModal.querySelector('div').style.transform = 'scale(1)';
+        }
+
+        function hideInfoModal() {
+            infoModal.classList.remove('active');
+            infoModal.querySelector('div').style.transform = 'scale(0.95)';
+        }
+
+        // 8. Función Principal para Iniciar/Reiniciar el Juego
+        function startGame() {
+            hideWinMessage();
+            hideInfoModal();
+            
+            // Obtener el modo seleccionado antes de inicializar las cartas
+            currentMode = gameModeSelector.value;
+            
+            // Reiniciar contadores
+            score = 0;
+            moves = 0;
+            matchesFound = 0;
+            
+            scoreDisplay.textContent = score;
+            movesCountDisplay.textContent = moves;
+            
+            resetBoard();
+            
+            initializeCards();
+            renderBoard();
+            updateRulesDisplay(); // Actualiza las reglas por si las ven tarde
+
+            // Asegurar que el contexto de audio esté listo para la primera interacción
+            setupTone();
+        }
+
+        // Event Listeners
+        restartButton.addEventListener('click', startGame);
+        infoButton.addEventListener('click', showInfoModal);
+        closeInfoModalButton.addEventListener('click', hideInfoModal);
+        soundToggleButton.addEventListener('click', toggleSound);
+        // El selector de modo llama a startGame() a través de onchange="startGame()"
+
+        // Iniciar el juego al cargar la página
+        window.onload = startGame;
+
+    </script>
+</body>
+</html>
